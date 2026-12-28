@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Neon Blocks</title>
+<meta name="claude:search" content="Neon Blocks is a block puzzle game played on an 8 by 8 grid. Drag pieces to fill rows and columns, chain combos and beat your high score. Black and glowing purple design with touch and mouse controls.">
+<style>
+:root{color-scheme:dark;--bg:#06040c;--panel:#0f0a1c;--purple:#9632ff;--glow:#be6eff;--text:#f0e8ff;--gold:#ffcd50;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+*{box-sizing:inherit}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--text);font-family:Arial,sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;user-select:none;-webkit-user-select:none;overscroll-behavior:none}
+header{text-align:center}
+#score{font-size:44px;font-weight:bold;line-height:1}
+#best{color:var(--gold);font-weight:bold}
+canvas{width:min(96vw,calc((100vh - 180px)*.773),464px);touch-action:none}
+nav,.row{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+button{background:var(--panel);color:var(--text);border:2px solid var(--purple);border-radius:12px;padding:11px 15px;font:bold 15px Arial;box-shadow:0 0 12px #9632ff88;cursor:pointer;touch-action:manipulation}
+button:active{background:var(--purple)}
+#menu{position:fixed;inset:0;background:#04020ae0;display:flex;align-items:center;justify-content:center;padding:20px}
+#menu[hidden]{display:none}
+#box{background:var(--panel);border:3px solid var(--purple);border-radius:18px;padding:24px;text-align:center;box-shadow:0 0 40px var(--purple);width:min(100%,340px)}
+#box h2{margin:0 0 8px;color:var(--glow)}
+#box p{margin:0 0 18px;white-space:pre-line}
+</style>
+</head>
+<body>
+<header><div id="score">0</div><div id="best"></div></header>
+<canvas id="c" width="464" height="600"></canvas>
+<nav><button id="pause">⏸ Pause</button><button id="sound">🔊 Sound</button><button id="restart">↻ Restart</button></nav>
+<div id="menu" hidden><div id="box"><h2 id="title"></h2><p id="msg"></p><div class="row" id="acts"></div></div></div>
+<script>
+const $=id=>document.getElementById(id),cv=$('c'),g=cv.getContext('2d');
+const N=8,S=56,O=8,TY=535,COL=['#9632ff','#bc46ff','#7346ff','#dc50e6','#8264ff'];
+const rnd=a=>a[Math.random()*a.length|0];
+const SHAPES=(()=>{const set=new Map();for(const t of ['#','##','###','####','#####','##/##','###/###/###','#./##','#../###','###/.#.','##./.##','.##/##.','###/#../#..']){let c=[];t.split('/').forEach((r,y)=>[...r].forEach((v,x)=>v=='#'&&c.push([x,y])));for(let i=0;i<4;i++){c=c.map(([x,y])=>[-y,x]);const mx=Math.min(...c.map(p=>p[0])),my=Math.min(...c.map(p=>p[1]));c=c.map(([x,y])=>[x-mx,y-my]).sort();set.set(String(c),c)}}return[...set.values()]})();
+let grid,tray,score,streak,drag,parts=[],pops=[],shake=0,best=0,startBest,record,over,paused,mute=false,ac;
+try{best=+localStorage.getItem('neonBest')||0}catch(e){}
+const save=()=>{try{localStorage.setItem('neonBest',best)}catch(e){}};
+function beep(notes){if(mute)return;try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();ac.resume();notes.forEach((f,i)=>{const o=ac.createOscillator(),v=ac.createGain(),t=ac.currentTime+i*.09;o.frequency.value=f;v.gain.setValueAtTime(.2,t);v.gain.exponentialRampToValueAtTime(.001,t+.15);o.connect(v).connect(ac.destination);o.start(t);o.stop(t+.16)})}catch(e){}}
+const piece=()=>{const c=rnd(SHAPES);return{c,color:rnd(COL),w:Math.max(...c.map(p=>p[0]))+1,h:Math.max(...c.map(p=>p[1]))+1}};
+const fits=(p,gx,gy)=>p.c.every(([x,y])=>gx+x>=0&&gx+x<N&&gy+y>=0&&gy+y<N&&!grid[gy+y][gx+x]);
+const canMove=p=>grid.some((r,y)=>r.some((_,x)=>fits(p,x,y)));
+function deal(){for(let i=0;i<50;i++){tray=[piece(),piece(),piece()];if(tray.some(canMove))break}}
+function reset(){grid=[...Array(N)].map(()=>Array(N).fill(null));score=streak=0;startBest=best;record=over=paused=false;drag=null;parts=[];pops=[];$('menu').hidden=true;deal();hud()}
+function hud(){$('score').textContent=score;$('best').textContent='BEST '+best}
+const pop=(text,y,color='#f0e8ff')=>pops.push({text,y,color,life:1.6});
+function burst(x,y,color,n,fall){for(let i=0;i<n;i++){const a=Math.random()*6.28,s=1+Math.random()*5;parts.push({x:fall?Math.random()*464:x,y:fall?-Math.random()*200:y,vx:Math.cos(a)*s,vy:fall?1+Math.random()*3:Math.sin(a)*s,color,life:fall?160:30+Math.random()*30})}}
+const confetti=()=>[...COL,'#ffcd50','#ffffff'].forEach(c=>burst(0,0,c,22,true));
+function full(test){const rows=[],cols=[];for(let i=0;i<N;i++){if([...Array(N).keys()].every(j=>test(j,i)))rows.push(i);if([...Array(N).keys()].every(j=>test(i,j)))cols.push(i)}return{rows,cols}}
+function place(i,gx,gy){const p=tray[i];p.c.forEach(([x,y])=>grid[gy+y][gx+x]=p.color);tray[i]=null;score+=p.c.length;
+const{rows,cols}=full((x,y)=>grid[y][x]),n=rows.length+cols.length;
+if(n){streak++;const gain=40*n*(n+1)*streak;score+=gain;
+for(let y=0;y<N;y++)for(let x=0;x<N;x++)if(rows.includes(y)||cols.includes(x)){burst(O+x*S+28,O+y*S+28,grid[y][x],6+n*3);grid[y][x]=null}
+pop(['','NICE!','DOUBLE!','TRIPLE!','INSANE!'][Math.min(n,4)]+' +'+gain,190,n>1?'#ffcd50':undefined);if(streak>1)pop('COMBO x'+streak,240,'#be6eff');
+if(grid.every(r=>r.every(v=>!v))){score+=300;pop('BOARD CLEAR! +300',290,'#ffcd50');confetti()}
+shake=Math.min(5+n*5,24);beep(n>1||streak>1?[523,659,784,1046,1318]:[523,659,784])}else{streak=0;beep([330])}
+if(score>best){best=score;save();if(!record&&startBest>0){record=true;pop('NEW HIGH SCORE!',340,'#ffcd50');confetti();beep([659,784,988,1318])}}
+hud();if(tray.every(t=>!t))deal();
+if(!tray.some(t=>t&&canMove(t))){over=true;shake=20;beep([392,311,262,196]);setTimeout(()=>over&&menu(record?'🏆 YOU DID IT!':'GAME OVER',(record?'New high score: ':'No more moves. Score: ')+score,[['▶ Play again',reset]]),1100)}}
+function menu(title,msg,acts){$('title').textContent=title;$('msg').textContent=msg;$('acts').replaceChildren(...acts.map(([t,f])=>{const b=document.createElement('button');b.textContent=t;b.onclick=f;return b}));$('menu').hidden=false}
+const resume=()=>{paused=false;$('menu').hidden=true};
+const label=()=>mute?'🔇 Muted':'🔊 Sound';
+function pauseMenu(){paused=true;drag=null;menu('PAUSED','Take a break',[['▶ Resume',resume],[label(),()=>{toggle();pauseMenu()}],['↻ Restart',reset],['🗑 Reset best',()=>menu('Reset best score?','This cannot be undone.',[['Yes, reset',()=>{best=startBest=0;save();hud();pauseMenu()}],['Cancel',pauseMenu]])]])}
+function toggle(){mute=!mute;$('sound').textContent=label()}
+$('pause').onclick=()=>over||pauseMenu();$('sound').onclick=toggle;
+$('restart').onclick=()=>{if(over)return reset();paused=true;menu('Restart?','Your current game will be lost.',[['Yes, restart',reset],['Cancel',resume]])};
+const pos=e=>{const r=cv.getBoundingClientRect();return{x:(e.clientX-r.left)*464/r.width,y:(e.clientY-r.top)*600/r.height,touch:e.pointerType=='touch'}};
+function target(){const p=tray[drag.i],left=drag.x-p.w*S/2,top=drag.y-p.h*S-(drag.touch?60:10);return{p,left,top,gx:Math.round((left-O)/S),gy:Math.round((top-O)/S)}}
+cv.onpointerdown=e=>{if(over||paused||drag)return;const m=pos(e),i=Math.min(2,Math.max(0,m.x/(464/3)|0));if(m.y>466&&tray[i]){cv.setPointerCapture(e.pointerId);drag={i,id:e.pointerId,...m}}};
+cv.onpointermove=e=>{if(drag&&e.pointerId==drag.id)Object.assign(drag,pos(e))};
+cv.onpointerup=e=>{if(!drag||e.pointerId!=drag.id)return;Object.assign(drag,pos(e));const t=target(),i=drag.i;drag=null;if(fits(t.p,t.gx,t.gy))place(i,t.gx,t.gy)};
+cv.onpointercancel=()=>drag=null;
+function block(x,y,s,color,glow){g.shadowColor=color;g.shadowBlur=glow||0;g.fillStyle=color;g.beginPath();g.roundRect?g.roundRect(x+2,y+2,s-4,s-4,s/6):g.rect(x+2,y+2,s-4,s-4);g.fill();g.shadowBlur=0;g.fillStyle='#ffffff55';g.fillRect(x+s/7,y+s/9,s*5/7,s/10)}
+function draw(){g.clearRect(0,0,464,600);g.save();g.translate((Math.random()-.5)*shake,(Math.random()-.5)*shake);shake=Math.max(0,shake-.8);
+g.shadowColor='#9632ff';g.shadowBlur=20;g.strokeStyle='#9632ff';g.lineWidth=2;g.strokeRect(O-3,O-3,N*S+6,N*S+6);g.shadowBlur=0;
+grid.forEach((r,y)=>r.forEach((c,x)=>block(O+x*S,O+y*S,S,c||'#171029')));
+let t;if(drag){t=target();if(fits(t.p,t.gx,t.gy)){const ghost=new Set(t.p.c.map(([x,y])=>(t.gx+x)+','+(t.gy+y)));
+const{rows,cols}=full((x,y)=>grid[y][x]||ghost.has(x+','+y));t.p.c.forEach(([x,y])=>block(O+(t.gx+x)*S,O+(t.gy+y)*S,S,t.p.color+'66'));
+g.fillStyle='#be6eff55';rows.forEach(y=>g.fillRect(O,O+y*S,N*S,S));cols.forEach(x=>g.fillRect(O+x*S,O,S,N*S))}}
+tray.forEach((p,i)=>{if(p&&!(drag&&drag.i==i))p.c.forEach(([x,y])=>block((i+.5)*464/3+(x-p.w/2)*28,TY+(y-p.h/2)*28,28,canMove(p)?p.color:'#372d4b',8))});
+if(t)t.p.c.forEach(([x,y])=>block(t.left+x*S,t.top+y*S,S,t.p.color,18));
+parts=parts.filter(p=>--p.life>0);parts.forEach(p=>{p.x+=p.vx;p.y+=p.vy;p.vy+=.08;g.fillStyle=p.color;g.fillRect(p.x,p.y,6,6)});
+pops=pops.filter(p=>(p.life-=.016)>0);g.textAlign='center';g.font='bold 36px Arial';pops.forEach(p=>{p.y-=.5;g.globalAlpha=Math.min(1,p.life);g.lineWidth=6;g.strokeStyle='#06040c';g.strokeText(p.text,232,p.y);g.fillStyle=p.color;g.fillText(p.text,232,p.y)});
+g.globalAlpha=1;g.restore();requestAnimationFrame(draw)}
+reset();draw();
+</script>
+</body>
+</html>
